@@ -64,7 +64,7 @@ const PRE2020_TOTAL = 0; // we now build equity from monthly data
 // Daily data starts from 2020-04-02
 const DAILY_START = "2020-04-02";
 
-const INIT_BANKROLL = {"888":3536,"IPoker":1763,"WPN":2675,"SB":3528,"CoinPoker":3531,"Fullbet":0,"\u0411\u0430\u043d\u043a":500,"USDT":19,"Cash":1800};
+const INIT_BANKROLL = {"888":3536,"IPoker":1763,"WPN":2675,"SB":3528,"CoinPoker":3531,"Fullbet":0,"\u0411\u0430\u043d\u043a":500,"USDT":19,"Luxon Pay":0,"Cash":1800};
 // Display names only; Firestore keys stay unchanged
 const ROOM_LABELS = { "SB": "BOL" };
 const roomLabel = r => ROOM_LABELS[r] || r;
@@ -686,7 +686,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
   const [transferRoom, setTransferRoom] = useState("888");
   const [transferRoomTo, setTransferRoomTo] = useState("IPoker");
 
-  const rooms = ["888","IPoker","WPN","SB","CoinPoker","Fullbet","\u0411\u0430\u043d\u043a","USDT","Cash"];
+  const rooms = ["888","IPoker","WPN","SB","CoinPoker","Fullbet","\u0411\u0430\u043d\u043a","USDT","Luxon Pay","Cash"];
 
   const oldTotal = Object.values(bankroll).reduce((s,v) => s+v, 0);
   const newTotal = Object.values(roomValues).reduce((s,v) => s + (parseFloat(v) || 0), 0);

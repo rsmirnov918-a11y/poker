@@ -949,54 +949,26 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
             {saved === "cashout" ? "\u2713 Сохранено!" : "Записать кэшаут"}
           </button>
 
-          {/* Cashout history — aggregated by month */}
-          <div style={{ marginTop: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <div style={{ fontSize: 12, color: C.textMuted }}>ИСТОРИЯ КЭШАУТОВ</div>
-              <div style={{ fontSize: 12, fontFamily: "'JetBrains Mono'", color: C.purple }}>
-                Всего: {fmtPlain(allCashouts.reduce((s,c) => s+c.v, 0))}
+          {newCashouts.length > 0 && (() => {
+            const last = newCashouts[newCashouts.length - 1];
+            return (
+              <div style={{ marginTop: 20 }}>
+                <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 6 }}>ПОСЛЕДНЯЯ ЗАПИСЬ</div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
+                  padding: "8px 12px", background: "rgba(168,85,247,0.06)", borderRadius: 8, fontSize: 13,
+                  fontFamily: "'JetBrains Mono'" }}>
+                  <span style={{ color: C.textDim, flex: 1 }}>{fmtDay(last.d, true)}</span>
+                  <span style={{ color: C.purple, fontWeight: 500 }}>{fmtPlain(last.v)}</span>
+                  <button onClick={deleteCashout} aria-label="Удалить последний кэшаут" style={{
+                    background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6,
+                    color: C.red, cursor: "pointer", padding: "6px 12px", fontSize: 12,
+                  }}>✕</button>
+                </div>
               </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 300, overflowY: "auto" }}>
-              {(() => {
-                const byMonth = {};
-                allCashouts.forEach(c => {
-                  const ym = c.d.slice(0,7);
-                  byMonth[ym] = (byMonth[ym] || 0) + c.v;
-                });
-                return Object.entries(byMonth)
-                  .sort(([a],[b]) => b.localeCompare(a))
-                  .map(([ym, total]) => (
-                    <div key={ym} style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-                      padding: "6px 10px", background: "#0f1923", borderRadius: 6, fontSize: 12, fontFamily: "'JetBrains Mono'" }}>
-                      <span style={{ color: C.textDim }}>
-                        {monthNames[parseInt(ym.slice(5,7))-1]} {ym.slice(0,4)}
-                      </span>
-                      <span style={{ color: C.purple, fontWeight: 500 }}>{fmtPlain(total)}</span>
-                    </div>
-                  ));
-              })()}
-            </div>
-            {/* New cashouts — deletable */}
-            {newCashouts.length > 0 && (
-              <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>НОВЫЕ (можно удалить)</div>
-                {[...newCashouts].map((c, i) => (
-                  <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-                    padding: "5px 10px", background: "rgba(168,85,247,0.06)", borderRadius: 6, fontSize: 12,
-                    fontFamily: "'JetBrains Mono'", marginBottom: 3 }}>
-                    <span style={{ color: C.textDim }}>{c.d}</span>
-                    <span style={{ color: C.purple }}>{fmtPlain(c.v)}</span>
-                    {i === newCashouts.length - 1 && (
-                      <button onClick={deleteCashout} style={{
-                        background: "transparent", border: `1px solid ${C.border}`, borderRadius: 4,
-                        color: C.red, cursor: "pointer", padding: "2px 8px", fontSize: 11,
-                      }}>✕</button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            );
+          })()}
+          <div style={{ marginTop: 20 }}>
+            <HistoryList title="История кэшаутов" items={allCashouts} />
           </div>
         </div>
       )}
@@ -1235,66 +1207,167 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
           </button>
         </div>
       )}
-      {newSessions.length > 0 && (
-        <div style={{ background: C.card, borderRadius: 12, padding: 16, border: `1px solid ${C.border}` }}>
-          <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 12 }}>
-            Добавленные сессии ({newSessions.length})
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {[...newSessions].reverse().map((s, i) => {
-              const realIdx = newSessions.length - 1 - i;
-              const isLast = i === 0;
-              const isEditing = isLast && editingLast;
-              return (
-                <div key={realIdx} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
-                    padding: "8px 10px", background: "#0f1923", borderRadius: isEditing ? "6px 6px 0 0" : 6 }}>
-                    <div style={{ fontSize: 12, fontFamily: "'JetBrains Mono'", color: C.textDim }}>{s.d}</div>
-                    <div style={{ fontSize: 12, color: C.textDim }}>{s.h}ч</div>
-                    <div style={{ fontSize: 13, fontFamily: "'JetBrains Mono'", fontWeight: 500,
-                      color: s.r >= 0 ? C.green : C.red }}>{fmt(s.r)}</div>
-                    {isLast ? (
-                      <div style={{ display: "flex", gap: 4 }}>
-                        <button onClick={() => {
-                          setEditingLast(!editingLast);
-                          setEditResult(String(s.r));
-                          setEditHours(String(s.h));
-                        }} style={{
-                          background: "transparent", border: `1px solid ${editingLast ? C.gold : C.border}`, borderRadius: 4,
-                          color: editingLast ? C.gold : C.textDim, cursor: "pointer", padding: "2px 8px", fontSize: 11,
-                        }}>✎</button>
-                        <button onClick={deleteSession} style={{
-                          background: "transparent", border: `1px solid ${C.border}`, borderRadius: 4,
-                          color: C.red, cursor: "pointer", padding: "2px 8px", fontSize: 11,
-                        }}>✕</button>
-                      </div>
-                    ) : <div style={{ width: 56 }} />}
-                  </div>
-                  {isEditing && (
-                    <div style={{ display: "flex", gap: 8, padding: "8px 10px", background: "#0f1923",
-                      borderRadius: "0 0 6px 6px", borderTop: `1px solid ${C.border}`, alignItems: "flex-end" }}>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 10, color: C.textMuted, marginBottom: 2 }}>Результат ($)</div>
-                        <input type="number" value={editResult} onChange={e => setEditResult(e.target.value)}
-                          style={{ ...inputStyle, fontSize: 12, padding: "6px 8px" }} />
-                      </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 10, color: C.textMuted, marginBottom: 2 }}>Часы</div>
-                        <input type="number" step="0.01" value={editHours} onChange={e => setEditHours(e.target.value)}
-                          style={{ ...inputStyle, fontSize: 12, padding: "6px 8px" }} />
-                      </div>
-                      <button onClick={saveEditSession} style={{
-                        padding: "6px 16px", border: "none", borderRadius: 6, cursor: "pointer",
-                        background: C.green, color: "#fff", fontSize: 12, fontWeight: 600, fontFamily: "inherit",
-                      }}>{saved === "edit" ? "✓" : "Сохранить"}</button>
-                    </div>
-                  )}
+      {mode === "session" && newSessions.length > 0 && (() => {
+        const last = newSessions[newSessions.length - 1];
+        const iconBtn = { background: "transparent", borderRadius: 6, cursor: "pointer", padding: "6px 12px", fontSize: 12 };
+        return (
+          <div style={{ background: C.card, borderRadius: 12, padding: 16, border: `1px solid ${C.border}` }}>
+            <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 6 }}>ПОСЛЕДНЯЯ ЗАПИСЬ</div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
+              padding: "8px 12px", background: "#0f1923", borderRadius: editingLast ? "8px 8px 0 0" : 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontFamily: "'JetBrains Mono'", color: C.textDim }}>{fmtDay(last.d, true)}</div>
+                <div style={{ fontSize: 11, color: C.textMuted }}>{last.h} ч</div>
+              </div>
+              <div style={{ fontSize: 14, fontFamily: "'JetBrains Mono'", fontWeight: 500,
+                color: last.r >= 0 ? C.green : C.red }}>{fmt(last.r)}</div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button aria-label="Изменить последнюю сессию" onClick={() => {
+                  setEditingLast(!editingLast);
+                  setEditResult(String(last.r));
+                  setEditHours(String(last.h));
+                }} style={{ ...iconBtn, border: `1px solid ${editingLast ? C.gold : C.border}`,
+                  color: editingLast ? C.gold : C.textDim }}>✎</button>
+                <button aria-label="Удалить последнюю сессию" onClick={deleteSession}
+                  style={{ ...iconBtn, border: `1px solid ${C.border}`, color: C.red }}>✕</button>
+              </div>
+            </div>
+            {editingLast && (
+              <div style={{ display: "flex", gap: 8, padding: "8px 12px", background: "#0f1923",
+                borderRadius: "0 0 8px 8px", borderTop: `1px solid ${C.border}`, alignItems: "flex-end" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 10, color: C.textMuted, marginBottom: 2 }}>Результат ($)</div>
+                  <input type="number" value={editResult} onChange={e => setEditResult(e.target.value)}
+                    style={{ ...inputStyle, fontSize: 12, padding: "6px 8px" }} />
                 </div>
-              );
-            })}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 10, color: C.textMuted, marginBottom: 2 }}>Часы</div>
+                  <input type="number" step="0.01" value={editHours} onChange={e => setEditHours(e.target.value)}
+                    style={{ ...inputStyle, fontSize: 12, padding: "6px 8px" }} />
+                </div>
+                <button onClick={saveEditSession} style={{
+                  padding: "6px 16px", border: "none", borderRadius: 6, cursor: "pointer",
+                  background: C.green, color: "#fff", fontSize: 12, fontWeight: 600, fontFamily: "inherit",
+                }}>{saved === "edit" ? "✓" : "Сохранить"}</button>
+              </div>
+            )}
+            <div style={{ marginTop: 20 }}>
+              <HistoryList title="История сессий" items={newSessions} isSession />
+            </div>
           </div>
+        );
+      })()}
+    </div>
+  );
+}
+
+// ─── HISTORY LIST (grouped by month) ────────────────────────────────────────
+const HISTORY_ROWS = 5; // rows shown before "Показать все"
+const monthNamesFull = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+const weekDaysShort = ["вс","пн","вт","ср","чт","пт","сб"];
+const fmtDay = (d, withYear) => `${parseInt(d.slice(8,10))} ${monthNames[parseInt(d.slice(5,7))-1].toLowerCase()}${withYear ? " " + getY(d) : ""}, ${weekDaysShort[new Date(d).getUTCDay()]}`;
+const pluralRu = (n, one, few, many) => {
+  const a = n % 10, b = n % 100;
+  if (a === 1 && b !== 11) return `${n} ${one}`;
+  if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return `${n} ${few}`;
+  return `${n} ${many}`;
+};
+
+function HistoryList({ title, items, isSession }) {
+  const [year, setYear] = useState(null);
+  const [open, setOpen] = useState({});
+  const [full, setFull] = useState({});
+
+  const amount = x => isSession ? x.r : x.v;
+  const money = n => isSession ? fmt(n) : fmtPlain(n);
+  const color = n => isSession ? (n >= 0 ? C.green : C.red) : C.purple;
+  const countLabel = n => isSession ? pluralRu(n, "сессия", "сессии", "сессий") : pluralRu(n, "кэшаут", "кэшаута", "кэшаутов");
+  const summarize = list => {
+    const sum = list.reduce((s, x) => s + amount(x), 0);
+    const hours = isSession ? list.reduce((s, x) => s + x.h, 0) : 0;
+    const parts = [countLabel(list.length)];
+    if (hours > 0) parts.push(`${hours.toFixed(1)} ч`, `${fmtPlain(Math.round(sum / hours) || 0).replace("$-", "-$")}/ч`);
+    return { sum, text: parts.join(" · ") };
+  };
+
+  const years = [...new Set(items.map(x => getY(x.d)))].sort().reverse();
+  const curYear = years.includes(year) ? year : years[0];
+  const yearItems = items.filter(x => getY(x.d) === curYear);
+  const byMonth = {};
+  yearItems.forEach(x => { (byMonth[getYM(x.d)] = byMonth[getYM(x.d)] || []).push(x); });
+  const months = Object.keys(byMonth).sort().reverse();
+
+  const total = summarize(items);
+  const yearTotal = summarize(yearItems);
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, marginBottom: 10 }}>
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 500 }}>{title}</div>
+          <div style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>{total.text}</div>
+        </div>
+        <div style={{ fontSize: 14, fontWeight: 600, fontFamily: "'JetBrains Mono'", color: color(total.sum) }}>{money(total.sum)}</div>
+      </div>
+
+      {years.length > 1 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {years.map(y => (
+            <button key={y} onClick={() => setYear(y)} style={{
+              padding: "8px 14px", borderRadius: 8, cursor: "pointer", fontSize: 12, fontFamily: "'JetBrains Mono'",
+              border: `1px solid ${y === curYear ? C.blue : C.border}`,
+              background: y === curYear ? "rgba(59,130,246,0.1)" : "transparent",
+              color: y === curYear ? C.blue : C.textDim,
+            }}>{y}</button>
+          ))}
+          <span style={{ marginLeft: "auto", fontSize: 12, fontFamily: "'JetBrains Mono'", color: color(yearTotal.sum) }}>
+            {curYear}: {money(yearTotal.sum)}
+          </span>
         </div>
       )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {months.map((ym, mi) => {
+          const list = [...byMonth[ym]].reverse().sort((a, b) => b.d.localeCompare(a.d));
+          const m = summarize(list);
+          const isOpen = open[ym] !== undefined ? open[ym] : mi === 0;
+          const rows = full[ym] ? list : list.slice(0, HISTORY_ROWS);
+          return (
+            <div key={ym} style={{ background: "#0f1923", borderRadius: 8, overflow: "hidden" }}>
+              <button onClick={() => setOpen(o => ({ ...o, [ym]: !isOpen }))} aria-expanded={isOpen} style={{
+                width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", minHeight: 48,
+                background: "transparent", border: "none", cursor: "pointer", fontFamily: "inherit", textAlign: "left", color: C.text,
+              }}>
+                <span style={{ color: C.textMuted, fontSize: 14, lineHeight: 1, transition: "transform 0.15s",
+                  transform: isOpen ? "rotate(90deg)" : "none" }}>›</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13, fontWeight: 500 }}>{monthNamesFull[parseInt(ym.slice(5,7))-1]} {ym.slice(0,4)}</span>
+                  <span style={{ display: "block", fontSize: 11, color: C.textMuted, marginTop: 1 }}>{m.text}</span>
+                </span>
+                <span style={{ fontSize: 13, fontWeight: 500, fontFamily: "'JetBrains Mono'", color: color(m.sum) }}>{money(m.sum)}</span>
+              </button>
+              {isOpen && (
+                <div style={{ borderTop: `1px solid ${C.border}`, padding: "4px 0" }}>
+                  {rows.map((x, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 12px 7px 32px",
+                      fontSize: 12, fontFamily: "'JetBrains Mono'" }}>
+                      <span style={{ flex: 1, color: C.textDim }}>{fmtDay(x.d)}</span>
+                      {isSession && <span style={{ color: C.textMuted, width: 64, textAlign: "right" }}>{x.h} ч</span>}
+                      <span style={{ color: color(amount(x)), fontWeight: 500, width: 84, textAlign: "right" }}>{money(amount(x))}</span>
+                    </div>
+                  ))}
+                  {list.length > HISTORY_ROWS && (
+                    <button onClick={() => setFull(f => ({ ...f, [ym]: !f[ym] }))} style={{
+                      width: "100%", padding: "10px 12px", background: "transparent", border: "none", cursor: "pointer",
+                      color: C.blue, fontSize: 12, fontFamily: "inherit",
+                    }}>{full[ym] ? "Свернуть" : `Показать все (${list.length})`}</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -25,7 +25,7 @@
 - `<script type="text/babel">`: всё приложение.
   - Сырые данные (хардкод): `SESSIONS_RAW`, `CASHOUTS_RAW`, `BETTING_RAW`, `MONTHLY_PRE_RAW`, `INIT_BANKROLL`, `BETTING_BANKROLL`, `DEFAULT_EUR_USD`, `DAILY_START = "2020-04-02"`.
   - Хелперы: `fmt`, `fmtK`, `fmtPlain`, `monthNames`, `getLocalDate`, `dateToStr`, `TODAY`, цвета `C`, `PIE_COLORS`, тултип-хелперы `tipMoney`, `tipDph`, `tipBlue`, `tipPurple`, `tipGreen`.
-  - Компоненты: `PokerDashboard` (корень, состояние, Firestore), `InputTab`, `DashboardTab`, `ChartsTab`, `BankrollTab`, `StatsTab`, `ReportsTab`, `GoalsTab`, `MetricCard`, `StatRow`, `App` (PIN-экран).
+  - Компоненты: `PokerDashboard` (корень, состояние, Firestore), `InputTab`, `DashboardTab`, `ChartsTab`, `BankrollTab`, `StatsTab`, `ReportsTab`, `GoalsTab`, `MetricCard`, `StatRow`, `App` (экран входа через Google).
 
 ## Данные
 ### Хардкод (в коде, не меняется пользователем)
@@ -70,6 +70,8 @@ updatedAt: ISO-строка
 - Пользователь отказался от localStorage как основного хранилища (нужна синхронизация телефон/ПК). Только Firestore.
 - Курс EUR/USD подтягивается с `open.er-api.com` после успешной загрузки Firestore (иначе Firestore перезаписывал свежий курс).
 - Импорт JSON (кнопка «Загрузить») включает сохранение. Кнопка «Бэкап» скачивает JSON — пользователь делает это регулярно.
+- Вход: Firebase Auth (Google, `signInWithPopup`), сессия запоминается на устройстве. PIN убран. Доступ ограничивают правила Firestore, почту владельца в код и в этот файл не писать. При `permission-denied` — экран «Нет доступа», при других ошибках — бэкап.
+- Не открывать приложение с живой базой для тестов: автосохранение пишет в облако. Тестировать с заглушкой Firebase.
 
 ## Вкладки и их настройки
 - **Дашборд**: 4 карточки (покер всего, беттинг всего, покер за год/месяц), equity покера за 90 календарных дней (фильтр по дате, не по количеству сессий), рекорды, круговая.

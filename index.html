@@ -65,6 +65,9 @@ const PRE2020_TOTAL = 0; // we now build equity from monthly data
 const DAILY_START = "2020-04-02";
 
 const INIT_BANKROLL = {"888":3536,"IPoker":1763,"WPN":2675,"SB":3528,"CoinPoker":3531,"\u0411\u0430\u043d\u043a":500,"USDT":19,"Cash":1800};
+// Display names only; Firestore keys stay unchanged
+const ROOM_LABELS = { "SB": "BOL" };
+const roomLabel = r => ROOM_LABELS[r] || r;
 const BETTING_BANKROLL = 5656; // current balance in EUR
 const DEFAULT_EUR_USD = 1.178;
 
@@ -512,7 +515,7 @@ function PokerDashboard({ onDenied }) {
   const bankrollPie = useMemo(() => {
     const entries = Object.entries(bankroll)
       .filter(([,v]) => v > 0)
-      .map(([name, value]) => ({ name, value }));
+      .map(([name, value]) => ({ name: roomLabel(name), value }));
     if (bettingBR > 0) {
       entries.push({ name: "Беттинг", value: Math.round(bettingBR * eurUsd) });
     }
@@ -552,7 +555,7 @@ function PokerDashboard({ onDenied }) {
 
     lines.push("");
     lines.push("=== БАНКРОЛЛ ПОКЕР ===");
-    Object.entries(bankroll).forEach(([name, val]) => lines.push(`${name},${val}`));
+    Object.entries(bankroll).forEach(([name, val]) => lines.push(`${roomLabel(name)},${val}`));
 
     lines.push("");
     lines.push(`Банкролл беттинг (€),${bettingBR}`);
@@ -860,7 +863,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, marginBottom: 16 }}>
             {rooms.map(room => (
               <div key={room}>
-                <div style={{ fontSize: 11, color: C.textDim, marginBottom: 2 }}>{room}</div>
+                <div style={{ fontSize: 11, color: C.textDim, marginBottom: 2 }}>{roomLabel(room)}</div>
                 <input type="number" value={roomValues[room] ?? ""}
                   onChange={e => handleRoomChange(room, e.target.value)}
                   style={{ ...inputStyle, fontSize: 13, padding: "8px 10px" }} />
@@ -925,14 +928,14 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
                     background: active ? C.greenBg : "transparent",
                     color: active ? C.green : C.textDim,
                   }}>
-                    {room} <span style={{ color: C.textMuted }}>${bal.toLocaleString()}</span>
+                    {roomLabel(room)} <span style={{ color: C.textMuted }}>${bal.toLocaleString()}</span>
                   </button>
                 );
               })}
             </div>
             {cashoutAmount && (
               <div style={{ marginTop: 8, fontSize: 12, fontFamily: "'JetBrains Mono'", color: C.textDim }}>
-                {cashoutSource}: {fmtPlain(bankroll[cashoutSource] || 0)} → {fmtPlain((bankroll[cashoutSource] || 0) - (parseFloat(cashoutAmount) || 0))}
+                {roomLabel(cashoutSource)}: {fmtPlain(bankroll[cashoutSource] || 0)} → {fmtPlain((bankroll[cashoutSource] || 0) - (parseFloat(cashoutAmount) || 0))}
               </div>
             )}
           </div>
@@ -1026,7 +1029,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
               </div>
               <select value={transferRoom} onChange={e => setTransferRoom(e.target.value)}
                 style={{ ...inputStyle, cursor: "pointer" }}>
-                {rooms.map(r => <option key={r} value={r}>{r} (${(bankroll[r]||0).toLocaleString()})</option>)}
+                {rooms.map(r => <option key={r} value={r}>{roomLabel(r)} (${(bankroll[r]||0).toLocaleString()})</option>)}
               </select>
             </div>
             {transferDir === "poker2poker" && (
@@ -1034,7 +1037,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
                 <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>КУДА (рум)</div>
                 <select value={transferRoomTo} onChange={e => setTransferRoomTo(e.target.value)}
                   style={{ ...inputStyle, cursor: "pointer" }}>
-                  {rooms.filter(r => r !== transferRoom).map(r => <option key={r} value={r}>{r} (${(bankroll[r]||0).toLocaleString()})</option>)}
+                  {rooms.filter(r => r !== transferRoom).map(r => <option key={r} value={r}>{roomLabel(r)} (${(bankroll[r]||0).toLocaleString()})</option>)}
                 </select>
               </div>
             )}
@@ -1054,13 +1057,13 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
                 {transferDir === "poker2poker" ? (
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                     <div style={{ fontSize: 12, color: C.textDim }}>
-                      {transferRoom}: {fmtPlain(bankroll[transferRoom]||0)} → {fmtPlain((bankroll[transferRoom]||0) - usd)}
+                      {roomLabel(transferRoom)}: {fmtPlain(bankroll[transferRoom]||0)} → {fmtPlain((bankroll[transferRoom]||0) - usd)}
                     </div>
                     <div style={{ fontSize: 18, fontWeight: 600, fontFamily: "'JetBrains Mono'", color: C.blue }}>
                       {fmtPlain(usd)}
                     </div>
                     <div style={{ fontSize: 12, color: C.textDim }}>
-                      {transferRoomTo}: {fmtPlain(bankroll[transferRoomTo]||0)} → {fmtPlain((bankroll[transferRoomTo]||0) + usd)}
+                      {roomLabel(transferRoomTo)}: {fmtPlain(bankroll[transferRoomTo]||0)} → {fmtPlain((bankroll[transferRoomTo]||0) + usd)}
                     </div>
                   </div>
                 ) : (
@@ -1068,8 +1071,8 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <div style={{ fontSize: 12, color: C.textDim }}>
                         {transferDir === "poker2bet"
-                          ? `${transferRoom}: ${fmtPlain(bankroll[transferRoom]||0)} → ${fmtPlain((bankroll[transferRoom]||0) - usd)}`
-                          : `${transferRoom}: ${fmtPlain(bankroll[transferRoom]||0)} → ${fmtPlain((bankroll[transferRoom]||0) + usd)}`}
+                          ? `${roomLabel(transferRoom)}: ${fmtPlain(bankroll[transferRoom]||0)} → ${fmtPlain((bankroll[transferRoom]||0) - usd)}`
+                          : `${roomLabel(transferRoom)}: ${fmtPlain(bankroll[transferRoom]||0)} → ${fmtPlain((bankroll[transferRoom]||0) + usd)}`}
                       </div>
                       <div style={{ fontSize: 12, color: C.textDim }}>
                         {transferDir === "poker2bet"
@@ -1191,7 +1194,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, marginBottom: 16 }}>
             {rooms.map(room => (
               <div key={room}>
-                <div style={{ fontSize: 11, color: C.textDim, marginBottom: 2 }}>{room}</div>
+                <div style={{ fontSize: 11, color: C.textDim, marginBottom: 2 }}>{roomLabel(room)}</div>
                 <input type="number" value={roomValues[room] ?? ""}
                   onChange={e => handleRoomChange(room, e.target.value)}
                   style={{ ...inputStyle, fontSize: 13, padding: "8px 10px" }} />

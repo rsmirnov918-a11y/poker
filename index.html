@@ -64,10 +64,14 @@ const PRE2020_TOTAL = 0; // we now build equity from monthly data
 // Daily data starts from 2020-04-02
 const DAILY_START = "2020-04-02";
 
-const INIT_BANKROLL = {"888":3536,"IPoker":1763,"WPN":2675,"SB":3528,"CoinPoker":3531,"Fullbet":0,"\u0411\u0430\u043d\u043a":500,"USDT":19,"Luxon Pay":0,"Cash":1800};
+const INIT_BANKROLL = {"888":3536,"IPoker":1763,"WPN":2675,"SB":3528,"CoinPoker":3531,"Fullbet":0,"\u0411\u0430\u043d\u043a":500,"USDT":19,"Luxon Pay":0,"Cash":1800,"Бэкер":0};
 // Display names only; Firestore keys stay unchanged
 const ROOM_LABELS = { "SB": "BOL" };
 const roomLabel = r => ROOM_LABELS[r] || r;
+// Virtual account for backers' money: may go negative, never changed by a session
+const BACKER = "Бэкер";
+// Sum of backer-share expenses in [from, to] (dates as YYYY-MM-DD)
+const shareSum = (shares, from, to) => shares.reduce((s, x) => x.d >= from && x.d <= to ? s + x.v : s, 0);
 const BETTING_BANKROLL = 5656; // current balance in EUR
 const DEFAULT_EUR_USD = 1.178;
 
@@ -108,7 +112,7 @@ const fmtK = (n) => {
   if (Math.abs(n) >= 1000) return `$${(n/1000).toFixed(0)}K`;
   return `$${n.toFixed(0)}`;
 };
-const fmtPlain = (n) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const fmtPlain = (n) => `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 const monthNames = ["Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"];
 const getYM = (d) => d.slice(0, 7);
 const getY = (d) => d.slice(0, 4);
@@ -155,6 +159,7 @@ function PokerDashboard({ onDenied }) {
   const [newSessions, setNewSessions] = useState([]);
   const [newBettingEntries, setNewBettingEntries] = useState([]);
   const [newCashouts, setNewCashouts] = useState([]);
+  const [newBackerShares, setNewBackerShares] = useState([]); // [{d, v}] backers' share of profit, $
   const [bankrollHistory, setBankrollHistory] = useState([]); // [{d:"2026-03-24", poker:16578, betEur:2863, total:19905}]
   const [loaded, setLoaded] = useState(false);
   const [firestoreOk, setFirestoreOk] = useState(false);
@@ -174,6 +179,7 @@ function PokerDashboard({ onDenied }) {
         if (d.eurUsd) setEurUsd(d.eurUsd);
         if (d.newSessions) setNewSessions(d.newSessions.filter(s => s.h > 0 || s.r !== 0));
         if (d.newCashouts) setNewCashouts(d.newCashouts);
+        if (d.newBackerShares) setNewBackerShares(d.newBackerShares);
         if (d.bankrollHistory) setBankrollHistory(d.bankrollHistory);
         // One-time migration: reset betting to EUR system
         if (!d.bettingV2) {
@@ -213,7 +219,7 @@ function PokerDashboard({ onDenied }) {
     setSaveStatus("saving");
     saveRef.current = setTimeout(() => {
       DOC_REF.set({
-        bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, bankrollHistory,
+        bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, newBackerShares, bankrollHistory,
         bettingV2: true, updatedAt: new Date().toISOString()
       }).then(() => {
         setSaveStatus("ok");
@@ -222,7 +228,7 @@ function PokerDashboard({ onDenied }) {
         setSaveStatus("error");
       });
     }, 1000);
-  }, [firestoreOk, bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, bankrollHistory]);
+  }, [firestoreOk, bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, newBackerShares, bankrollHistory]);
 
   // Auto-fetch EUR/USD rate (after Firestore load)
   useEffect(() => {
@@ -262,7 +268,7 @@ function PokerDashboard({ onDenied }) {
 
   // JSON import/export as backup
   const exportJSON = useCallback(() => {
-    const data = { bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, bankrollHistory, bettingV2: true, exportDate: new Date().toISOString() };
+    const data = { bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, newBackerShares, bankrollHistory, bettingV2: true, exportDate: new Date().toISOString() };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -270,7 +276,7 @@ function PokerDashboard({ onDenied }) {
     a.download = `poker-save-${getLocalDate()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts]);
+  }, [bankroll, bettingBR, eurUsd, newSessions, newBettingEntries, newCashouts, newBackerShares, bankrollHistory]);
 
   const importJSON = useCallback((e) => {
     const file = e.target.files[0];
@@ -283,6 +289,7 @@ function PokerDashboard({ onDenied }) {
         if (data.eurUsd) setEurUsd(data.eurUsd);
         if (data.newSessions) setNewSessions(data.newSessions.filter(s => s.h > 0 || s.r !== 0));
         if (data.newCashouts) setNewCashouts(data.newCashouts);
+        if (data.newBackerShares) setNewBackerShares(data.newBackerShares);
         if (data.bankrollHistory) setBankrollHistory(data.bankrollHistory);
         if (data.bettingV2) {
           if (data.bettingBR !== undefined) setBettingBR(data.bettingBR);
@@ -304,6 +311,8 @@ function PokerDashboard({ onDenied }) {
   const saveNewSessions = useCallback((sess) => setNewSessions(sess), []);
   const saveNewBetting = useCallback((entries) => setNewBettingEntries(entries), []);
   const saveNewCashouts = useCallback((entries) => setNewCashouts(entries), []);
+  const saveNewBackerShares = useCallback((entries) => setNewBackerShares(entries), []);
+  const backerShares = useMemo(() => [...newBackerShares].sort((a,b) => a.d.localeCompare(b.d)), [newBackerShares]);
   // Merge historical + user-added sessions, sorted by date
   const dailySessions = useMemo(() => {
     const historical = allEntries.filter(s => s.d >= DAILY_START);
@@ -325,7 +334,8 @@ function PokerDashboard({ onDenied }) {
     const totalMonthlyResult = allMonthly.reduce((s, x) => s + x.r, 0);
 
     // Daily stats (with hours) - from April 2020+
-    const dailyResult = dailySessions.reduce((s, x) => s + x.r, 0);
+    const sharesTotal = backerShares.reduce((s, x) => s + x.v, 0);
+    const dailyResult = dailySessions.reduce((s, x) => s + x.r, 0) - sharesTotal; // net of backer share
     const totalHours = dailySessions.reduce((s, x) => s + x.h, 0);
     const totalPoker = totalMonthlyResult + dailyResult;
     const totalBettingEur = allBetting.reduce((s, x) => s + x.v, 0); // in EUR
@@ -338,9 +348,9 @@ function PokerDashboard({ onDenied }) {
     // Current month/year — poker
     const monthSess = dailySessions.filter(s => getYM(s.d) === curMonth);
     const yearSess = dailySessions.filter(s => getY(s.d) === curYear);
-    const monthPoker = monthSess.reduce((s, x) => s + x.r, 0);
+    const monthPoker = monthSess.reduce((s, x) => s + x.r, 0) - shareSum(backerShares, curMonth + "-01", curMonth + "-31");
     const monthHours = monthSess.reduce((s, x) => s + x.h, 0);
-    const yearPoker = yearSess.reduce((s, x) => s + x.r, 0);
+    const yearPoker = yearSess.reduce((s, x) => s + x.r, 0) - shareSum(backerShares, curYear + "-01-01", curYear + "-12-31");
     const yearHours = yearSess.reduce((s, x) => s + x.h, 0);
 
     // Current month/year — betting (in EUR)
@@ -372,6 +382,11 @@ function PokerDashboard({ onDenied }) {
       byMonth[ym].sessions++;
       byMonth[ym].isMonthly = false;
     });
+    backerShares.forEach(x => {
+      const ym = getYM(x.d);
+      if (!byMonth[ym]) byMonth[ym] = { result: 0, hours: 0, sessions: 0, isMonthly: false };
+      byMonth[ym].result -= x.v;
+    });
 
     const monthlyData = Object.entries(byMonth)
       .sort(([a],[b]) => a.localeCompare(b))
@@ -390,6 +405,7 @@ function PokerDashboard({ onDenied }) {
     const pokerEvents = [];
     allMonthly.forEach(m => pokerEvents.push({ d: m.d, v: m.r }));
     dailySessions.forEach(s => pokerEvents.push({ d: s.d, v: s.r }));
+    backerShares.forEach(x => pokerEvents.push({ d: x.d, v: -x.v }));
     pokerEvents.sort((a,b) => a.d.localeCompare(b.d));
 
     const equityCurveRaw = [];
@@ -436,6 +452,11 @@ function PokerDashboard({ onDenied }) {
       byYear[y].sessions++;
       byYear[y].hasHours = true;
     });
+    backerShares.forEach(x => {
+      const y = getY(x.d);
+      if (!byYear[y]) byYear[y] = { poker: 0, bettingEur: 0, hours: 0, sessions: 0, hasHours: true };
+      byYear[y].poker -= x.v;
+    });
     allBetting.forEach(b => {
       const y = getY(b.d);
       if (!byYear[y]) byYear[y] = { poker: 0, bettingEur: 0, hours: 0, sessions: 0, hasHours: false };
@@ -472,7 +493,7 @@ function PokerDashboard({ onDenied }) {
       bankrollPoker: Object.values(bankroll).reduce((s,v) => s+v, 0),
       bankrollBettingEur: bettingBR,
     };
-  }, [dailySessions, monthlyPre, allCashouts, allBetting, bankroll, bettingBR, eurUsd]);
+  }, [dailySessions, backerShares, monthlyPre, allCashouts, allBetting, bankroll, bettingBR, eurUsd]);
 
   // Filter equity curve by period
   // "all" uses monthly aggregation for time-proportional display
@@ -511,6 +532,10 @@ function PokerDashboard({ onDenied }) {
     return stats.monthlyData.slice(-months);
   }, [stats.monthlyData, chartPeriod, customRange]);
 
+  // Accounts below zero (e.g. Бэкер): left out of the pie, listed separately
+  const negativeRooms = useMemo(() => Object.entries(bankroll).filter(([,v]) => v < 0)
+    .map(([name, value]) => ({ name: roomLabel(name), value })), [bankroll]);
+
   // Bankroll pie data (including betting)
   const bankrollPie = useMemo(() => {
     const entries = Object.entries(bankroll)
@@ -544,6 +569,11 @@ function PokerDashboard({ onDenied }) {
     dailySessions.forEach(s => lines.push(`${s.d},${s.r},${s.h}`));
 
     lines.push("");
+    lines.push("=== ДОЛЯ БЭКЕРА (вычтена из прибыли) ===");
+    lines.push("Дата,Сумма ($)");
+    backerShares.forEach(x => lines.push(`${x.d},${x.v}`));
+
+    lines.push("");
     lines.push("=== БЕТТИНГ (€) ===");
     lines.push("Месяц,Результат (€)");
     [...betting, ...newBettingEntries].sort((a,b) => a.d.localeCompare(b.d)).forEach(b => lines.push(`${b.d},${b.v}`));
@@ -569,7 +599,7 @@ function PokerDashboard({ onDenied }) {
     a.download = `poker-data-${getLocalDate()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [monthlyPre, dailySessions, betting, newBettingEntries, allCashouts, bankroll, bettingBR, eurUsd]);
+  }, [monthlyPre, dailySessions, backerShares, betting, newBettingEntries, allCashouts, bankroll, bettingBR, eurUsd]);
 
   if (!loaded) return (
     <div style={{ background: C.bg, color: C.textDim, minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center",
@@ -645,16 +675,17 @@ function PokerDashboard({ onDenied }) {
           newSessions={newSessions} saveNewSessions={saveNewSessions}
           newBettingEntries={newBettingEntries} saveNewBetting={saveNewBetting}
           newCashouts={newCashouts} saveNewCashouts={saveNewCashouts}
+          newBackerShares={newBackerShares} saveNewBackerShares={saveNewBackerShares}
           betting={betting} allCashouts={allCashouts} />}
         {tab === "charts" && <ChartsTab stats={stats} chartPeriod={chartPeriod} setChartPeriod={setChartPeriod}
           customRange={customRange} setCustomRange={setCustomRange}
-          filteredEquity={filteredEquity} filteredMonthly={filteredMonthly} cashouts={allCashouts} sessions={dailySessions} />}
-        {tab === "bankroll" && <BankrollTab bankroll={bankroll} bankrollPie={bankrollPie} total={stats.bankrollPoker}
+          filteredEquity={filteredEquity} filteredMonthly={filteredMonthly} cashouts={allCashouts} sessions={dailySessions} shares={backerShares} />}
+        {tab === "bankroll" && <BankrollTab bankroll={bankroll} bankrollPie={bankrollPie} negativeRooms={negativeRooms} total={stats.bankrollPoker}
           cashouts={allCashouts} bettingBankroll={bettingBR} eurUsd={eurUsd}
           bankrollHistory={bankrollHistory} />}
         {tab === "stats" && <StatsTab stats={stats} sessions={dailySessions} statsPeriod={statsPeriod} setStatsPeriod={setStatsPeriod}
-          customRange={customRange} setCustomRange={setCustomRange} cashouts={allCashouts} />}
-        {tab === "reports" && <ReportsTab sessions={dailySessions} cashouts={allCashouts} betting={allBetting} monthlyPre={monthlyPre} />}
+          customRange={customRange} setCustomRange={setCustomRange} cashouts={allCashouts} shares={backerShares} />}
+        {tab === "reports" && <ReportsTab sessions={dailySessions} shares={backerShares} cashouts={allCashouts} betting={allBetting} monthlyPre={monthlyPre} />}
         {tab === "goals" && <GoalsTab bankroll={bankroll} bettingBR={bettingBR} eurUsd={eurUsd} betting={allBetting} />}
       </div>
     </div>
@@ -662,7 +693,7 @@ function PokerDashboard({ onDenied }) {
 }
 
 // ─── INPUT TAB ──────────────────────────────────────────────────────────
-function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, saveEurUsd, newSessions, saveNewSessions, newBettingEntries, saveNewBetting, newCashouts, saveNewCashouts, betting, allCashouts }) {
+function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, saveEurUsd, newSessions, saveNewSessions, newBettingEntries, saveNewBetting, newCashouts, saveNewCashouts, newBackerShares, saveNewBackerShares, betting, allCashouts }) {
   const today = getLocalDate();
   const [date, setDate] = useState(today);
   const [hours, setHours] = useState("");
@@ -677,6 +708,8 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
   const [cashoutDate, setCashoutDate] = useState(today);
   const [cashoutSource, setCashoutSource] = useState("888");
   const [saved, setSaved] = useState(null);
+  const [shareAmount, setShareAmount] = useState("");
+  const [shareDate, setShareDate] = useState(today);
   const [mode, setMode] = useState("session");
   const [editingLast, setEditingLast] = useState(false);
   const [editResult, setEditResult] = useState("");
@@ -686,7 +719,8 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
   const [transferRoom, setTransferRoom] = useState("888");
   const [transferRoomTo, setTransferRoomTo] = useState("IPoker");
 
-  const rooms = ["888","IPoker","WPN","SB","CoinPoker","Fullbet","\u0411\u0430\u043d\u043a","USDT","Luxon Pay","Cash"];
+  const rooms = ["888","IPoker","WPN","SB","CoinPoker","Fullbet","\u0411\u0430\u043d\u043a","USDT","Luxon Pay","Cash",BACKER];
+  const sessionRooms = rooms.filter(r => r !== BACKER); // a session never changes the backer account
 
   const oldTotal = Object.values(bankroll).reduce((s,v) => s+v, 0);
   const newTotal = Object.values(roomValues).reduce((s,v) => s + (parseFloat(v) || 0), 0);
@@ -803,6 +837,28 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
     setTimeout(() => setSaved(null), 2000);
   };
 
+  const submitBackerShare = () => {
+    const amount = parseFloat(shareAmount);
+    if (!amount || amount <= 0) return;
+    saveNewBackerShares([...newBackerShares, { d: shareDate, v: amount }]);
+    const updatedBR = { ...bankroll, [BACKER]: (bankroll[BACKER] || 0) - amount };
+    saveBankroll(updatedBR);
+    setRoomValues(updatedBR);
+    setShareAmount("");
+    setSaved("share");
+    setTimeout(() => setSaved(null), 2000);
+  };
+
+  // Undo the last share and give its amount back to the backer account
+  const deleteBackerShare = () => {
+    const last = newBackerShares[newBackerShares.length - 1];
+    if (!last) return;
+    saveNewBackerShares(newBackerShares.slice(0, -1));
+    const updatedBR = { ...bankroll, [BACKER]: (bankroll[BACKER] || 0) + last.v };
+    saveBankroll(updatedBR);
+    setRoomValues(updatedBR);
+  };
+
   const deleteCashout = () => {
     const updated = newCashouts.slice(0, -1);
     saveNewCashouts(updated);
@@ -839,6 +895,9 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
         <button onClick={() => setMode("balances")} style={btnStyle(mode === "balances")}>
           Балансы
         </button>
+        <button onClick={() => setMode("backer")} style={btnStyle(mode === "backer")}>
+          Доля бэкера
+        </button>
       </div>
 
       {mode === "session" && (
@@ -861,7 +920,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
           {/* Room balances */}
           <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 8 }}>ТЕКУЩИЕ БАЛАНСЫ РУМОВ (обнови после сессии)</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8, marginBottom: 16 }}>
-            {rooms.map(room => (
+            {sessionRooms.map(room => (
               <div key={room}>
                 <div style={{ fontSize: 11, color: C.textDim, marginBottom: 2 }}>{roomLabel(room)}</div>
                 <input type="number" value={roomValues[room] ?? 0}
@@ -928,7 +987,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
                     background: active ? C.greenBg : "transparent",
                     color: active ? C.green : C.textDim,
                   }}>
-                    {roomLabel(room)} <span style={{ color: C.textMuted }}>${bal.toLocaleString()}</span>
+                    {roomLabel(room)} <span style={{ color: C.textMuted }}>{fmtPlain(bal)}</span>
                   </button>
                 );
               })}
@@ -968,7 +1027,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
             );
           })()}
           <div style={{ marginTop: 20 }}>
-            <HistoryList title="История кэшаутов" items={allCashouts} />
+            <HistoryList title="История кэшаутов" items={allCashouts} kind="cashout" />
           </div>
         </div>
       )}
@@ -1001,7 +1060,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
               </div>
               <select value={transferRoom} onChange={e => setTransferRoom(e.target.value)}
                 style={{ ...inputStyle, cursor: "pointer" }}>
-                {rooms.map(r => <option key={r} value={r}>{roomLabel(r)} (${(bankroll[r]||0).toLocaleString()})</option>)}
+                {rooms.map(r => <option key={r} value={r}>{roomLabel(r)} ({fmtPlain(bankroll[r]||0)})</option>)}
               </select>
             </div>
             {transferDir === "poker2poker" && (
@@ -1009,7 +1068,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
                 <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>КУДА (рум)</div>
                 <select value={transferRoomTo} onChange={e => setTransferRoomTo(e.target.value)}
                   style={{ ...inputStyle, cursor: "pointer" }}>
-                  {rooms.filter(r => r !== transferRoom).map(r => <option key={r} value={r}>{roomLabel(r)} (${(bankroll[r]||0).toLocaleString()})</option>)}
+                  {rooms.filter(r => r !== transferRoom).map(r => <option key={r} value={r}>{roomLabel(r)} ({fmtPlain(bankroll[r]||0)})</option>)}
                 </select>
               </div>
             )}
@@ -1073,6 +1132,63 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
           }}>
             {saved === "transfer" ? "\u2713 Переведено!" : "Перевести"}
           </button>
+        </div>
+      )}
+
+      {mode === "backer" && (
+        <div style={{ background: C.card, borderRadius: 12, padding: 20, border: `1px solid ${C.border}` }}>
+          <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 4 }}>Доля бэкера</div>
+          <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 16 }}>
+            Списывается со счёта «{BACKER}» и вычитается из прибыли за этот день
+          </div>
+          <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+            <div style={{ flex: 1, minWidth: 120 }}>
+              <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>ДАТА</div>
+              <input type="date" value={shareDate} onChange={e => setShareDate(e.target.value)} style={inputStyle} />
+            </div>
+            <div style={{ flex: 1, minWidth: 120 }}>
+              <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 4 }}>СУММА ($)</div>
+              <input type="number" placeholder="400" value={shareAmount}
+                onChange={e => setShareAmount(e.target.value)} style={inputStyle} />
+            </div>
+          </div>
+          {parseFloat(shareAmount) > 0 && (
+            <div style={{ marginBottom: 16, fontSize: 12, fontFamily: "'JetBrains Mono'", color: C.textDim }}>
+              {BACKER}: {fmtPlain(bankroll[BACKER] || 0)} → {fmtPlain((bankroll[BACKER] || 0) - parseFloat(shareAmount))}
+            </div>
+          )}
+          <button onClick={submitBackerShare} style={{
+            width: "100%", padding: "12px", border: "none", borderRadius: 8, cursor: "pointer",
+            background: `linear-gradient(135deg, ${C.red}, ${C.pink})`, color: "#fff",
+            fontSize: 14, fontWeight: 600, fontFamily: "inherit",
+            opacity: parseFloat(shareAmount) > 0 ? 1 : 0.4, pointerEvents: parseFloat(shareAmount) > 0 ? "auto" : "none",
+          }}>
+            {saved === "share" ? "\u2713 Сохранено!" : "Записать долю бэкера"}
+          </button>
+
+          {newBackerShares.length > 0 && (() => {
+            const last = newBackerShares[newBackerShares.length - 1];
+            return (
+              <React.Fragment>
+                <div style={{ marginTop: 20 }}>
+                  <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 6 }}>ПОСЛЕДНЯЯ ЗАПИСЬ</div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10,
+                    padding: "8px 12px", background: C.redBg, borderRadius: 8, fontSize: 13, fontFamily: "'JetBrains Mono'" }}>
+                    <span style={{ color: C.textDim, flex: 1 }}>{fmtDay(last.d, true)}</span>
+                    <span style={{ color: C.red, fontWeight: 500 }}>{fmtPlain(-last.v)}</span>
+                    <button onClick={deleteBackerShare} aria-label="Удалить последнюю долю бэкера" style={{
+                      background: "transparent", border: `1px solid ${C.border}`, borderRadius: 6,
+                      color: C.red, cursor: "pointer", padding: "6px 12px", fontSize: 12,
+                    }}>✕</button>
+                  </div>
+                  <div style={{ fontSize: 10, color: C.textMuted, marginTop: 4 }}>Удаление вернёт сумму на счёт «{BACKER}»</div>
+                </div>
+                <div style={{ marginTop: 20 }}>
+                  <HistoryList title="История доли бэкера" items={newBackerShares} kind="share" />
+                </div>
+              </React.Fragment>
+            );
+          })()}
         </div>
       )}
 
@@ -1252,7 +1368,7 @@ function InputTab({ bankroll, saveBankroll, bettingBR, saveBettingBR, eurUsd, sa
               </div>
             )}
             <div style={{ marginTop: 20 }}>
-              <HistoryList title="История сессий" items={newSessions} isSession />
+              <HistoryList title="История сессий" items={newSessions} kind="session" />
             </div>
           </div>
         );
@@ -1273,20 +1389,23 @@ const pluralRu = (n, one, few, many) => {
   return `${n} ${many}`;
 };
 
-function HistoryList({ title, items, isSession }) {
+function HistoryList({ title, items, kind }) {
+  const isSession = kind === "session";
   const [year, setYear] = useState(null);
   const [open, setOpen] = useState({});
   const [full, setFull] = useState({});
 
   const amount = x => isSession ? x.r : x.v;
-  const money = n => isSession ? fmt(n) : fmtPlain(n);
-  const color = n => isSession ? (n >= 0 ? C.green : C.red) : C.purple;
-  const countLabel = n => isSession ? pluralRu(n, "сессия", "сессии", "сессий") : pluralRu(n, "кэшаут", "кэшаута", "кэшаутов");
+  const money = n => isSession ? fmt(n) : kind === "share" ? fmtPlain(-n) : fmtPlain(n);
+  const color = n => isSession ? (n >= 0 ? C.green : C.red) : kind === "share" ? C.red : C.purple;
+  const countLabel = n => isSession ? pluralRu(n, "сессия", "сессии", "сессий")
+    : kind === "share" ? pluralRu(n, "запись", "записи", "записей")
+    : pluralRu(n, "кэшаут", "кэшаута", "кэшаутов");
   const summarize = list => {
     const sum = list.reduce((s, x) => s + amount(x), 0);
     const hours = isSession ? list.reduce((s, x) => s + x.h, 0) : 0;
     const parts = [countLabel(list.length)];
-    if (hours > 0) parts.push(`${hours.toFixed(1)} ч`, `${fmtPlain(Math.round(sum / hours) || 0).replace("$-", "-$")}/ч`);
+    if (hours > 0) parts.push(`${hours.toFixed(1)} ч`, `${fmtPlain(Math.round(sum / hours) || 0)}/ч`);
     return { sum, text: parts.join(" · ") };
   };
 
@@ -1505,22 +1624,24 @@ function StatRow({ label, value, color, sub }) {
 }
 
 // ─── CHARTS TAB ─────────────────────────────────────────────────────────────
-function ChartsTab({ stats, chartPeriod, setChartPeriod, customRange, setCustomRange, filteredEquity, filteredMonthly, cashouts, sessions }) {
+function ChartsTab({ stats, chartPeriod, setChartPeriod, customRange, setCustomRange, filteredEquity, filteredMonthly, cashouts, sessions, shares }) {
   // $/hour dynamics (cumulative, displayed from 2021)
   const dphData = useMemo(() => {
     if (!sessions || !sessions.length) return { cumulative: [] };
-    const sorted = [...sessions].filter(s => s.h > 0).sort((a,b) => a.d.localeCompare(b.d));
+    // Backer share (h = 0) reduces the running result; points are drawn on sessions only
+    const sorted = [...sessions.filter(s => s.h > 0), ...shares.map(x => ({ d: x.d, r: -x.v, h: 0, share: true }))]
+      .sort((a,b) => a.d.localeCompare(b.d));
     let runR = 0, runH = 0;
     const cumulative = [];
     sorted.forEach(s => {
       runR += s.r;
       runH += s.h;
-      if (s.d >= "2021-01-01" && runH > 0) {
+      if (!s.share && s.d >= "2021-01-01" && runH > 0) {
         cumulative.push({ d: s.d, v: Math.round((runR / runH) * 10) / 10 });
       }
     });
     return { cumulative };
-  }, [sessions]);
+  }, [sessions, shares]);
 
   const periods = [
     { id: "all", label: "Всё" }, { id: "3y", label: "3 года" }, { id: "1y", label: "1 год" },
@@ -1734,7 +1855,7 @@ function ChartsTab({ stats, chartPeriod, setChartPeriod, customRange, setCustomR
 }
 
 // ─── BANKROLL TAB ───────────────────────────────────────────────────────────
-function BankrollTab({ bankroll, bankrollPie, total, cashouts, bettingBankroll, eurUsd, bankrollHistory }) {
+function BankrollTab({ bankroll, bankrollPie, negativeRooms, total, cashouts, bettingBankroll, eurUsd, bankrollHistory }) {
   const totalAll = total + Math.round(bettingBankroll * eurUsd);
 
   return (
@@ -1836,7 +1957,8 @@ function BankrollTab({ bankroll, bankrollPie, total, cashouts, bettingBankroll, 
         <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 12 }}>Детализация по румам</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {bankrollPie.map((item, i) => {
-            const pct = totalAll > 0 ? (item.value / totalAll * 100) : 0;
+            const pieTotal = bankrollPie.reduce((s, x) => s + x.value, 0);
+            const pct = pieTotal > 0 ? (item.value / pieTotal * 100) : 0;
             return (
               <div key={item.name} style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ width: 10, height: 10, borderRadius: 3, background: PIE_COLORS[i % PIE_COLORS.length], flexShrink: 0 }} />
@@ -1849,6 +1971,16 @@ function BankrollTab({ bankroll, bankrollPie, total, cashouts, bettingBankroll, 
               </div>
             );
           })}
+          {negativeRooms.map(item => (
+            <div key={item.name} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ width: 10, height: 10, borderRadius: 3, border: `1px solid ${C.red}`, flexShrink: 0 }} />
+              <div style={{ flex: 1, fontSize: 13, color: C.text }}>{item.name}</div>
+              <div style={{ fontSize: 13, fontFamily: "'JetBrains Mono'", fontWeight: 500, color: C.red }}>
+                {fmtPlain(item.value)}
+              </div>
+              <div style={{ width: 80 + 12 + 35 }} />
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -1856,7 +1988,7 @@ function BankrollTab({ bankroll, bankrollPie, total, cashouts, bettingBankroll, 
 }
 
 // ─── STATS TAB ──────────────────────────────────────────────────────────────
-function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, setCustomRange, cashouts }) {
+function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, setCustomRange, cashouts, shares }) {
   const periods = [
     { id: "all", label: "Всё" }, { id: "3y", label: "3 года" }, { id: "1y", label: "1 год" },
     { id: "6m", label: "6 мес" }, { id: "3m", label: "3 мес" }, { id: "custom", label: "⚙" },
@@ -1886,7 +2018,7 @@ function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, s
 
   // Filtered stats
   const fStats = useMemo(() => {
-    const totalResult = filtered.reduce((s,x) => s+x.r, 0);
+    const totalResult = filtered.reduce((s,x) => s+x.r, 0) - shareSum(shares, periodRange.from, periodRange.to);
     const totalHours = filtered.reduce((s,x) => s+x.h, 0);
     const winDays = filtered.filter(s => s.r > 0).length;
     const lossDays = filtered.filter(s => s.r < 0).length;
@@ -1901,7 +2033,7 @@ function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, s
     }
     const avgHoursPerMonth = totalHours / periodMonths;
     return { totalResult, totalHours, winDays, lossDays, winPct, months: periodMonths, avgHoursPerMonth };
-  }, [filtered, statsPeriod]);
+  }, [filtered, statsPeriod, shares, periodRange]);
 
   // Day of week analysis
   const byDow = useMemo(() => {
@@ -1954,6 +2086,8 @@ function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, s
       acc[m].sessions++;
       acc[m].years.add(s.d.slice(0,4));
     });
+    shares.filter(x => x.d >= periodRange.from && x.d <= periodRange.to)
+      .forEach(x => { acc[parseInt(x.d.slice(5,7)) - 1].result -= x.v; });
     return acc.map((d, i) => ({
       month: mNames[i],
       result: d.result,
@@ -1963,7 +2097,7 @@ function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, s
       avgPerYear: d.years.size > 0 ? d.result / d.years.size : 0,
       dph: d.hours > 0 ? d.result / d.hours : null,
     })).filter(d => d.sessions > 0);
-  }, [filtered]);
+  }, [filtered, shares, periodRange]);
 
   // Cashout stats - filtered by period
   const cashoutStats = useMemo(() => {
@@ -2174,7 +2308,7 @@ function StatsTab({ stats, sessions, statsPeriod, setStatsPeriod, customRange, s
 }
 
 // ─── REPORTS TAB ────────────────────────────────────────────────────────────
-function ReportsTab({ sessions, cashouts, betting, monthlyPre }) {
+function ReportsTab({ sessions, shares, cashouts, betting, monthlyPre }) {
   const [selectedQ, setSelectedQ] = useState(null);
   const [dphPeriod, setDphPeriod] = useState("quarter"); // "quarter" | "year"
 
@@ -2224,7 +2358,7 @@ function ReportsTab({ sessions, cashouts, betting, monthlyPre }) {
     const qc = cashouts.filter(c => c.d >= qRange.from && c.d <= qRange.to);
     const qb = betting.filter(b => b.d >= qRange.from && b.d <= qRange.to);
 
-    const pokerResult = qs.reduce((s,x) => s+x.r, 0);
+    const pokerResult = qs.reduce((s,x) => s+x.r, 0) - shareSum(shares, qRange.from, qRange.to);
     const totalHours = qs.reduce((s,x) => s+x.h, 0);
     const dph = totalHours > 0 ? pokerResult / totalHours : 0;
     const winDays = qs.filter(s => s.r > 0).length;
@@ -2241,7 +2375,7 @@ function ReportsTab({ sessions, cashouts, betting, monthlyPre }) {
       const ms = qs.filter(s => s.d.slice(0,7) === ym);
       const mb = qb.filter(b => b.d.slice(0,7) === ym);
       const mc = qc.filter(c => c.d.slice(0,7) === ym);
-      const mResult = ms.reduce((s,x) => s+x.r, 0);
+      const mResult = ms.reduce((s,x) => s+x.r, 0) - shareSum(shares, ym + "-01", ym + "-31");
       const mHours = ms.reduce((s,x) => s+x.h, 0);
       return {
         label: monthNames[parseInt(ym.slice(5,7))-1],
@@ -2263,7 +2397,7 @@ function ReportsTab({ sessions, cashouts, betting, monthlyPre }) {
       return { from: `${py}-${String(psm).padStart(2,"0")}-01`, to: `${py}-${String(pem).padStart(2,"0")}-31` };
     })();
     const prevAll = allData.filter(s => s.d >= prevRange.from && s.d <= prevRange.to);
-    const prevPoker = prevAll.reduce((s,x) => s+x.r, 0);
+    const prevPoker = prevAll.reduce((s,x) => s+x.r, 0) - shareSum(shares, prevRange.from, prevRange.to);
     const prevHours = prevAll.reduce((s,x) => s+x.h, 0);
 
     return {
@@ -2271,7 +2405,7 @@ function ReportsTab({ sessions, cashouts, betting, monthlyPre }) {
       sessions: qs.length, best, worst, monthly,
       prev: { poker: prevPoker, hours: prevHours, sessions: prevAll.length },
     };
-  }, [qRange, allData, sessions, cashouts, betting, selectedQ]);
+  }, [qRange, allData, sessions, shares, cashouts, betting, selectedQ]);
 
   const delta = (cur, prev) => {
     const diff = cur - prev;
@@ -2425,7 +2559,7 @@ function ReportsTab({ sessions, cashouts, betting, monthlyPre }) {
           return {
             q: `Q${qn} ${String(y).slice(2)}`,
             key: `${y}-Q${qn}`,
-            poker: qs.reduce((s,x) => s+x.r, 0),
+            poker: qs.reduce((s,x) => s+x.r, 0) - shareSum(shares, from, to),
             hours: Math.round(qs.reduce((s,x) => s+x.h, 0)),
             cashout: qc.reduce((s,x) => s+x.v, 0),
           };
